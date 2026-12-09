@@ -1,10 +1,19 @@
 package com.example.downtube
 
-import android.annotation.SuppressLint
+import android.Manifest
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,154 +22,97 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import coil.compose.AsyncImage
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.withContext
-import coil.compose.AsyncImage
-import android.app.DownloadManager
-import android.content.Context
-import android.net.Uri
-import android.os.Environment
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.jaudiotagger.audio.AudioFileIO
-import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.images.ArtworkFactory
-import java.io.File
-import java.io.FileOutputStream
-import android.content.ContentValues
-import android.provider.MediaStore
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.os.Build
-import androidx.core.app.NotificationCompat
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.core.content.ContextCompat
-import android.content.ComponentName
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 
-// Modelo de datos simplificado
-data class VideoItem(
-    val title: String,
-    val uploader: String,
-    val url: String,
-    val thumbnailUrl: String
-)
+private val Bg = Color(0xFF121212)
+private val CardBg = Color(0xFF1E1E1E)
 
-data class StreamOption(
-    val url: String,
-    val label: String,
-    val isVideo: Boolean
-)
-
+@UnstableApi
 class MainActivity : ComponentActivity() {
+    private val vm: PlayerViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             val context = LocalContext.current
 
-            // 1. Lógica para solicitar permisos en Android 13+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                    onResult = { isGranted ->
-                        if (!isGranted) {
-                            Toast.makeText(context, "Las notificaciones son necesarias para ver las descargas", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                )
-
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (!granted) Toast.makeText(context, "Las notificaciones son necesarias para ver las descargas", Toast.LENGTH_SHORT).show()
+                }
                 LaunchedEffect(Unit) {
-                    val isGranted = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (!isGranted) {
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (!granted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
 
-            var searchQuery by remember { mutableStateOf("") }
+            var searchQuery by rememberSaveable { mutableStateOf("") }
             var isSearching by remember { mutableStateOf(false) }
             var videoList by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+            var showDetail by rememberSaveable { mutableStateOf(false) }
+            var hasSearched by rememberSaveable { mutableStateOf(false) }
+            val searchHistory = remember { SearchHistory(context) }
+            var history by remember { mutableStateOf(searchHistory.load()) }
+            var homeFeed by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+            var homeLoading by remember { mutableStateOf(true) }
 
-            // Nuestro enrutador si es nulo, mostramos búsqueda. Si tiene una URL, mostramos detalles.
-            var selectedVideoUrl by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                homeFeed = withContext(Dispatchers.IO) { runCatching { loadHomeFeed(history) }.getOrDefault(emptyList()) }
+                homeLoading = false
+            }
 
             fun performSearch(query: String) {
                 if (query.isBlank()) return
+                history = searchHistory.add(query)
+                hasSearched = true
                 isSearching = true
                 lifecycleScope.launch(Dispatchers.IO) {
                     try {
                         val extractor = ServiceList.YouTube.getSearchExtractor(query)
                         extractor.fetchPage()
-
                         val results = extractor.initialPage.items
                             .filterIsInstance<StreamInfoItem>()
-                            .map { item ->
-                                VideoItem(
-                                    title = item.name,
-                                    uploader = item.uploaderName,
-                                    url = item.url,
-                                    thumbnailUrl = item.thumbnails.firstOrNull()?.url ?: ""
-                                )
-                            }
-
-                        withContext(Dispatchers.Main) {
-                            videoList = results
-                            isSearching = false
-                        }
+                            .map { it.toVideoItem() }
+                        withContext(Dispatchers.Main) { videoList = results; isSearching = false }
                     } catch (e: Exception) {
                         Log.e("DownTube", "Error en búsqueda: ${e.message}")
                         withContext(Dispatchers.Main) { isSearching = false }
@@ -168,46 +120,76 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Lógica de navegación
-            if (selectedVideoUrl == null) {
-                SearchScreen(
-                    searchQuery = searchQuery,
-                    isSearching = isSearching,
-                    videoList = videoList,
-                    onQueryChange = { searchQuery = it },
-                    onSearch = { performSearch(searchQuery) },
-                    onVideoClick = { url -> selectedVideoUrl = url } // Navegamos al detalle
-                )
-            } else {
-                DetailScreen(
-                    videoUrl = selectedVideoUrl!!,
-                    onBack = { selectedVideoUrl = null },
-                    onRelatedVideoClick = { nuevaUrl ->
-                        selectedVideoUrl = nuevaUrl
-                    }
-                )
+            BackHandler(enabled = vm.isFullscreen || showDetail) {
+                if (vm.isFullscreen) vm.isFullscreen = false else showDetail = false
             }
+            LaunchedEffect(vm.isFullscreen) { applyFullscreen(vm.isFullscreen) }
+
+            Box(Modifier.fillMaxSize().background(Bg)) {
+                if (!showDetail) {
+                    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                        SearchScreen(
+                            modifier = Modifier.weight(1f),
+                            searchQuery = searchQuery,
+                            isSearching = isSearching,
+                            videoList = videoList,
+                            showHome = searchQuery.isBlank() || !hasSearched,
+                            history = history,
+                            homeFeed = homeFeed,
+                            homeLoading = homeLoading,
+                            onHistoryClick = { searchQuery = it; performSearch(it) },
+                            onHistoryRemove = { history = searchHistory.remove(it) },
+                            onQueryChange = { searchQuery = it },
+                            onSearch = { performSearch(searchQuery) },
+                            onVideoClick = { url -> vm.open(url); showDetail = true }
+                        )
+                        if (vm.details != null) {
+                            MiniPlayer(vm, onExpand = { showDetail = true })
+                        }
+                    }
+                } else {
+                    DetailScreen(
+                        vm = vm,
+                        onBack = { showDetail = false },
+                        onRelatedClick = { url -> vm.open(url) }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyFullscreen(fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (fullscreen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
 
+// ---------------------------------------------------------------- Búsqueda
+
 @Composable
 fun SearchScreen(
+    modifier: Modifier = Modifier,
     searchQuery: String,
     isSearching: Boolean,
     videoList: List<VideoItem>,
+    showHome: Boolean,
+    history: List<String>,
+    homeFeed: List<VideoItem>,
+    homeLoading: Boolean,
+    onHistoryClick: (String) -> Unit,
+    onHistoryRemove: (String) -> Unit,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onVideoClick: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF121212))
-            .systemBarsPadding()
-            .padding(16.dp)
-    ) {
-        // Barra de búsqueda
+    Column(modifier.fillMaxWidth().padding(16.dp)) {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onQueryChange,
@@ -224,21 +206,45 @@ fun SearchScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() })
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Indicador de carga o Lista de resultados
-        if (isSearching) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.height(16.dp))
+        if (isSearching || (showHome && homeLoading && history.isEmpty())) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color.White)
             }
+        } else if (showHome) {
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (history.isNotEmpty()) {
+                    item { Text("Búsquedas recientes", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    items(history, key = { "h_$it" }) { q ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onHistoryClick(q) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.History, null, tint = Color.Gray)
+                            Spacer(Modifier.width(12.dp))
+                            Text(q, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { onHistoryRemove(q) }) {
+                                Icon(Icons.Default.Close, "Quitar", tint = Color.Gray)
+                            }
+                        }
+                    }
+                }
+                if (homeFeed.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Recomendados", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    items(homeFeed, key = { "v_${it.url}" }) { video ->
+                        VideoCard(video) { onVideoClick(video.url) }
+                    }
+                } else if (homeLoading) {
+                    item { CircularProgressIndicator(color = Color.White) }
+                }
+            }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(videoList) { video ->
-                    VideoCard(video = video, onClick = { onVideoClick(video.url) })
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(videoList, key = { it.url }) { video ->
+                    VideoCard(video) { onVideoClick(video.url) }
                 }
             }
         }
@@ -248,480 +254,295 @@ fun SearchScreen(
 @Composable
 fun VideoCard(video: VideoItem, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-        shape = RoundedCornerShape(12.dp) // Bordes un poco más redondeados
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        shape = RoundedCornerShape(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp)
-        ) {
-            // Imagen de miniatura a la izquierda
+        Row(Modifier.fillMaxWidth().padding(8.dp)) {
             AsyncImage(
                 model = video.thumbnailUrl,
                 contentDescription = "Miniatura del video",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(120.dp)
-                    .height(90.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                modifier = Modifier.width(120.dp).height(90.dp).clip(RoundedCornerShape(8.dp))
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(video.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                Text(video.uploader, color = Color.LightGray, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Mini reproductor
+
+@Composable
+fun MiniPlayer(vm: PlayerViewModel, onExpand: () -> Unit) {
+    val d = vm.details ?: return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF2A2A2A))
+            .clickable { onExpand() }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AsyncImage(
+            model = d.thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(width = 80.dp, height = 45.dp).clip(RoundedCornerShape(6.dp))
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.uploader, color = Color.LightGray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { vm.togglePlay() }) {
+            Icon(if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproducir/Pausar", tint = Color.White)
+        }
+        IconButton(onClick = { vm.close() }) {
+            Icon(Icons.Default.Close, "Cerrar", tint = Color.White)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Detalle + reproductor
+
+@UnstableApi
+@Composable
+fun DetailScreen(vm: PlayerViewModel, onBack: () -> Unit, onRelatedClick: (String) -> Unit) {
+    val context = LocalContext.current
+    val d = vm.details
+    val fullscreen = vm.isFullscreen
+    var showDownloads by remember { mutableStateOf(false) }
+
+    // El reproductor siempre es el mismo elemento de la composición, para no reiniciarse al maximizar.
+    Column(
+        Modifier.fillMaxSize().let { if (fullscreen) it.background(Color.Black) else it.systemBarsPadding() }
+    ) {
+        if (d != null && !vm.isLoading) {
+            PlayerSurface(
+                vm, d,
+                if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                onBack = { if (vm.isFullscreen) vm.isFullscreen = false else onBack() }
+            )
+        } else if (!fullscreen) {
+            // Cargando o con error: caja negra con el botón de volver superpuesto
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+                BackButton(onBack, Modifier.align(Alignment.TopStart).padding(8.dp))
+                if (vm.isLoading) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No se pudo cargar el video", color = Color.White)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { vm.retry() }) { Text("Reintentar") }
+                    }
+                }
+            }
+        }
+
+        if (!fullscreen && d != null && !vm.isLoading) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                item {
+                    Text(d.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(d.uploader, color = Color.Gray, fontSize = 16.sp)
+                    Spacer(Modifier.height(24.dp))
+                    Button(
+                        onClick = { showDownloads = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = CardBg)
+                    ) { Text("Descargar", color = Color.White, fontSize = 16.sp) }
+                    Spacer(Modifier.height(32.dp))
+                    Text("Sugeridos", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(16.dp))
+                }
+                items(d.related + vm.moreVideos, key = { it.url }) { video ->
+                    VideoCard(video) { onRelatedClick(video.url) }
+                    Spacer(Modifier.height(12.dp))
+                }
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            vm.isLoadingMore -> CircularProgressIndicator(color = Color.White)
+                            vm.canLoadMore -> OutlinedButton(
+                                onClick = { vm.loadMore() },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                            ) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Cargar más videos") }
+                            else -> Text("No hay más videos", color = Color.Gray)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDownloads && d != null) {
+        DownloadDialog(d, onDismiss = { showDownloads = false }) { option ->
+            DownloadService.enqueue(context, d.title, d.thumbnailUrl, option)
+            Toast.makeText(context, "Añadido a descargas", Toast.LENGTH_SHORT).show()
+            showDownloads = false
+        }
+    }
+}
+
+private enum class Picker { QUALITY, AUDIO, SUBTITLES }
+
+@UnstableApi
+@Composable
+fun PlayerSurface(vm: PlayerViewModel, d: VideoDetails, modifier: Modifier, onBack: () -> Unit) {
+    val controller = vm.controller
+    var controlsVisible by remember { mutableStateOf(true) }
+    var picker by remember { mutableStateOf<Picker?>(null) }
+
+    Box(modifier.background(Color.Black)) {
+        if (controller == null) {
+            CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = controller
+                        setFullscreenButtonClickListener { vm.isFullscreen = !vm.isFullscreen }
+                        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
+                            controlsVisible = v == View.VISIBLE
+                        })
+                    }
+                },
+                update = { it.player = controller },
+                modifier = Modifier.fillMaxSize()
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            // Textos a la derecha
-            Column(
-                modifier = Modifier
-                    .weight(1f) // Ocupa el espacio restante
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = video.title,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis // Pone "..." si el texto es muy largo
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = video.uploader,
-                    color = Color.LightGray,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-fun startDownload(context: Context, url: String, title: String, isVideo: Boolean) {
-    try {
-        // Limpiamos el título de caracteres inválidos para nombres de archivo
-        val cleanTitle = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        val extension = if (isVideo) "mp4" else "m4a"
-        val fileName = "$cleanTitle.$extension"
-        val directory = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
-
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(fileName)
-            .setDescription("Descargando desde DownTube")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(directory, fileName)
-            // Agregamos las cabeceras de NewPipe para que YouTube no rechace la descarga
-            .addRequestHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
-
-        val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        downloadManager.enqueue(request)
-
-        Toast.makeText(context, "Descarga iniciada...", Toast.LENGTH_SHORT).show()
-    } catch (e: Exception) {
-        Toast.makeText(context, "Error al iniciar descarga", Toast.LENGTH_SHORT).show()
-    }
-}
-
-@SuppressLint("MissingPermission")
-fun downloadAndTagAudio(context: Context, audioUrl: String, imageUrl: String, title: String) {
-    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    val channelId = "downtube_audio_channel"
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val channel = NotificationChannel(channelId, "Descargas de Audio", NotificationManager.IMPORTANCE_LOW)
-        notificationManager.createNotificationChannel(channel)
-    }
-
-    val notificationId = title.hashCode()
-    val builder = NotificationCompat.Builder(context, channelId)
-        .setSmallIcon(android.R.drawable.stat_sys_download)
-        .setContentTitle(title)
-        .setContentText("Conectando con el servidor...")
-        .setPriority(NotificationCompat.PRIORITY_LOW)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-
-    notificationManager.notify(notificationId, builder.build())
-
-    CoroutineScope(Dispatchers.IO).launch {
-        try {
-            val client = OkHttpClient()
-            val cleanTitle = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-
-            // 1. Archivos temporales para manipularlos con Jaudiotagger
-            val tempAudio = File(context.cacheDir, "$cleanTitle.m4a")
-            val tempImage = File(context.cacheDir, "cover.jpg")
-
-            // 2. Descarga del Audio al archivo temporal (con progreso)
-            val audioReq = Request.Builder()
-                .url(audioUrl)
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
-                .build()
-
-            client.newCall(audioReq).execute().use { response ->
-                val body = response.body ?: throw Exception("Respuesta vacía")
-                val totalBytes = body.contentLength()
-                val input = body.byteStream()
-
-                FileOutputStream(tempAudio).use { output ->
-                    val buffer = ByteArray(8 * 1024)
-                    var bytesRead: Int
-                    var downloadedBytes = 0L
-                    var lastUpdateTime = 0L
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
-
-                        val now = System.currentTimeMillis()
-                        if (now - lastUpdateTime > 500) {
-                            val progress = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt() else 0
-                            builder.setProgress(100, progress, totalBytes <= 0L)
-                                .setContentText("Descargando: $progress%")
-                            notificationManager.notify(notificationId, builder.build())
-                            lastUpdateTime = now
-                        }
-                    }
-                }
-            } // El cierre de 'use' garantiza que el archivo se guardó completamente en disco
-
-            // 3. Descarga de la Imagen
-            builder.setProgress(0, 0, true).setContentText("Procesando metadatos...")
-            notificationManager.notify(notificationId, builder.build())
-
-            val imageReq = Request.Builder().url(imageUrl).build()
-            client.newCall(imageReq).execute().use { response ->
-                FileOutputStream(tempImage).use { output ->
-                    response.body?.byteStream()?.copyTo(output)
+            if (vm.playbackError) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No se pudo reproducir el video", color = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { vm.reload() }) { Text("Recargar") }
                 }
             }
 
-            // 4. Inyección de Metadatos (Bloque defensivo)
-            try {
-                val audioFile = AudioFileIO.read(tempAudio)
-                val tag = audioFile.tagOrCreateAndSetDefault
-                tag.setField(FieldKey.TITLE, title)
-                val artwork = ArtworkFactory.createArtworkFromFile(tempImage)
-                tag.setField(artwork)
-                audioFile.commit()
-                Log.d("DownTube", "Carátula inyectada exitosamente")
-            } catch (e: Exception) {
-                // Si esto falla, imprimimos el error pero NO detenemos el guardado
-                Log.e("DownTube", "No se pudo inyectar la carátula (ignorado): ${e.message}")
-            }
-
-            // 5. Mover el archivo final a MediaStore (Música)
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, "$cleanTitle.m4a")
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
-                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DownTube")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-
-            val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-
-            if (uri != null) {
-                resolver.openOutputStream(uri).use { output ->
-                    tempAudio.inputStream().use { input -> input.copyTo(output!!) }
-                }
-                values.clear()
-                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-
-            // Limpieza
-            tempAudio.delete()
-            tempImage.delete()
-
-            // 6. Finalizar Notificación (Solución al "congelamiento")
-            builder.setContentText("¡Descarga completada!")
-                .setProgress(0, 0, false)
-                .setOngoing(false) // Permite deslizarla
-                .setAutoCancel(true) // Desaparece si el usuario la toca
-
-            notificationManager.notify(notificationId, builder.build())
-
-            // Opcional: Si prefieres que la notificación desaparezca sola tras 3 segundos:
-            // kotlinx.coroutines.delay(3000)
-            // notificationManager.cancel(notificationId)
-
-        } catch (e: Exception) {
-            Log.e("DownTube", "Error real en descarga: ${e.stackTraceToString()}")
-            builder.setContentText("Error en la descarga")
-                .setProgress(0, 0, false)
-                .setOngoing(false)
-                .setAutoCancel(true)
-            notificationManager.notify(notificationId, builder.build())
-        }
-    }
-}
-
-@Composable
-fun DetailScreen(
-    videoUrl: String,
-    onBack: () -> Unit,
-    onRelatedVideoClick: (String) -> Unit
-) {
-    val context = LocalContext.current // Necesario para el DownloadManager
-
-    var isLoading by remember { mutableStateOf(true) }
-    var title by remember { mutableStateOf("") }
-    var uploader by remember { mutableStateOf("") }
-    var thumbnailUrl by remember { mutableStateOf("") }
-    var showModal by remember { mutableStateOf(false) }
-
-    var mp4Url by remember { mutableStateOf<String?>(null) }
-    var relatedVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-
-    // Listas para las opciones del modal
-    var videoOptions by remember { mutableStateOf<List<StreamOption>>(emptyList()) }
-    var audioOptions by remember { mutableStateOf<List<StreamOption>>(emptyList()) }
-
-    LaunchedEffect(videoUrl) {
-        isLoading = true
-        withContext(Dispatchers.IO) {
-            try {
-                val extractor = ServiceList.YouTube.getStreamExtractor(videoUrl)
-                extractor.fetchPage()
-
-                title = extractor.name
-                uploader = extractor.uploaderName
-                thumbnailUrl = extractor.thumbnails.firstOrNull()?.url ?: ""
-                mp4Url = extractor.videoStreams.firstOrNull()?.content
-
-                // Asigna directamente aquí
-                videoOptions = extractor.videoStreams
-                    .filter { it.format?.suffix?.lowercase() == "mp4" }
-                    .map { StreamOption(it.content, "${it.resolution} (MP4)", isVideo = true) }
-                    .distinctBy { it.label } // Evita resoluciones duplicadas
-
-                audioOptions = extractor.audioStreams
-                    .filter { it.format?.suffix?.lowercase() == "m4a" }
-                    .map { StreamOption(it.content, "M4A (${it.averageBitrate} kbps)", isVideo = false) }
-
-                // Items relacionados a la busqueda
-                val related = extractor.relatedItems?.items
-                    ?.filterIsInstance<StreamInfoItem>()
-                    ?.map { item ->
-                        VideoItem(
-                            title = item.name,
-                            uploader = item.uploaderName,
-                            url = item.url,
-                            thumbnailUrl = item.thumbnails.firstOrNull()?.url ?: ""
-                        )
-                    } ?: emptyList()
-
-                relatedVideos = related
-                isLoading = false
-            } catch (e: Exception) {
-                // 1. Imprimimos el error real en consola
-                Log.e("DownTube", "Error extrayendo opciones: ${e.message}")
-
-                // 2. Detenemos la rueda de carga para no bloquear la interfaz
-                isLoading = false
-
-                // 3. (Opcional pero recomendado) Volvemos al hilo principal para mostrar un mensajito
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Error al cargar el video", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF121212))
-            .systemBarsPadding()
-    ) {
-        // Barra superior
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = Color.White)
-            }
-        }
-
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color.White)
-            }
-        } else {
-            // Reproductor Anclado en la parte superior
-            if (mp4Url != null) {
-                VideoPlayer(videoUrl = mp4Url!!)
-            } else {
-                AsyncImage(
-                    model = thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(220.dp)
-                )
-            }
-
-            // Todo el contenido debajo será deslizable
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp)
-            ) {
-                // El primer elemento es la información del video actual
-                item {
-                    Text(text = title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = uploader, color = Color.Gray, fontSize = 16.sp)
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Button(
-                        onClick = { showModal = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E1E1E))
-                    ) {
-                        Text("Descargar", color = Color.White, fontSize = 16.sp)
-                    }
-
-                    Spacer(modifier = Modifier.height(32.dp))
-
-                    // Título de la sección de relacionados
-                    Text("Sugeridos", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-
-                // Inyectamos la lista de videos relacionados usando la tarjeta que ya diseñaste
-                items(relatedVideos) { video ->
-                    VideoCard(video = video, onClick = { onRelatedVideoClick(video.url) })
-                    Spacer(modifier = Modifier.height(12.dp)) // Espaciado entre tarjetas
-                }
-            }
-        }
-    }
-
-    // Modal de descarga
-    if (showModal) {
-        AlertDialog(
-            onDismissRequest = { showModal = false },
-            containerColor = Color(0xFF1E1E1E), // Fondo gris muy oscuro
-            title = {
-                Text("Descargar Contenido", color = Color.White, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            if (controlsVisible) {
+                BackButton(onBack, Modifier.align(Alignment.TopStart).padding(8.dp))
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // SECCIÓN DE VIDEO
-                    if (videoOptions.isNotEmpty()) {
-                        item {
-                            Text("VIDEO", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                        items(videoOptions) { option ->
-                            OutlinedButton(
-                                onClick = {
-                                    startDownload(context, option.url, title, option.isVideo)
-                                    showModal = false
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                            ) {
-                                Text(option.label)
-                            }
+                    OverlayChip("↻ Recargar") { vm.reload() }
+                    OverlayChip(vm.selectedQuality?.label ?: "Calidad") { picker = Picker.QUALITY }
+                    if (d.audioTracks.size > 1) OverlayChip("Audio") { picker = Picker.AUDIO }
+                    if (d.subtitles.isNotEmpty()) {
+                        OverlayChip(if (vm.selectedSubtitle == null) "Subtítulos" else "CC: ${vm.selectedSubtitle!!.languageTag}") {
+                            picker = Picker.SUBTITLES
                         }
                     }
-
-                    // SECCIÓN DE AUDIO
-                    if (audioOptions.isNotEmpty()) {
-                        item {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("AUDIO", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                        items(audioOptions) { option ->
-                            OutlinedButton(
-                                onClick = {
-                                    downloadAndTagAudio(context, option.url, thumbnailUrl, title)
-                                    showModal = false
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                            ) {
-                                Text(option.label)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showModal = false }) {
-                    Text("Cancelar", color = Color.DarkGray)
                 }
             }
+        }
+    }
+
+    when (picker) {
+        Picker.QUALITY -> {
+            val list = d.qualities
+            PickerDialog(
+                "Calidad", list.map { it.label + if (it.videoOnly) " (HD)" else "" },
+                list.indexOfFirst { it.url == vm.selectedQuality?.url },
+                onPick = { vm.selectQuality(list[it]); picker = null },
+                onDismiss = { picker = null }
+            )
+        }
+        Picker.AUDIO -> PickerDialog(
+            "Idioma de audio", d.audioTracks.map { it.label },
+            d.audioTracks.indexOfFirst { it.id == vm.selectedAudioId },
+            onPick = { vm.selectAudio(d.audioTracks[it].id); picker = null },
+            onDismiss = { picker = null }
         )
+        Picker.SUBTITLES -> PickerDialog(
+            "Subtítulos", listOf("Desactivados") + d.subtitles.map { it.label },
+            if (vm.selectedSubtitle == null) 0 else d.subtitles.indexOf(vm.selectedSubtitle) + 1,
+            onPick = { vm.selectSubtitle(if (it == 0) null else d.subtitles[it - 1]); picker = null },
+            onDismiss = { picker = null }
+        )
+        null -> {}
     }
 }
 
 @Composable
-fun VideoPlayer(videoUrl: String) {
-    val context = LocalContext.current
-
-    // Estado para guardar nuestro "Control Remoto"
-    var controller by remember { mutableStateOf<MediaController?>(null) }
-
-    // Conectamos la interfaz visual con el servicio en segundo plano
-    DisposableEffect(Unit) {
-        // Le decimos a dónde debe conectarse (a tu PlaybackService)
-        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-
-        // Iniciamos la conexión asíncrona
-        val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
-
-        controllerFuture.addListener(
-            {
-                val mediaController = controllerFuture.get()
-                controller = mediaController
-
-                // Una vez conectados, le enviamos el video al servicio
-                val mediaItem = MediaItem.fromUri(videoUrl)
-                mediaController.setMediaItem(mediaItem)
-                mediaController.prepare()
-                mediaController.playWhenReady = true // Autoplay
-            },
-            ContextCompat.getMainExecutor(context)
-        )
-
-        onDispose {
-            // Cuando sales de la pantalla, desconectamos el control remoto,
-            // pero OJO: ¡No detenemos el reproductor del servicio!
-            MediaController.releaseFuture(controllerFuture)
-            controller?.release()
-        }
+private fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(40.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape)
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", tint = Color.White)
     }
+}
 
-    // Mientras se conecta, mostramos un pequeño indicador de carga
-    if (controller == null) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(220.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = Color.White)
-        }
-    } else {
-        // Incrustamos la vista clásica y le pasamos nuestro controlador
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = controller
+@Composable
+private fun OverlayChip(text: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = Color.Black.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Text(text, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun PickerDialog(
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        title = { Text(title, color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                items(items.size) { i ->
+                    TextButton(onClick = { onPick(i) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(items[i], color = Color.White, modifier = Modifier.weight(1f))
+                        if (i == selectedIndex) Icon(Icons.Default.Check, null, tint = Color.White)
+                    }
                 }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-        )
-    }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar", color = Color.Gray) } }
+    )
+}
+
+@Composable
+private fun DownloadDialog(d: VideoDetails, onDismiss: () -> Unit, onPick: (DownloadOption) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        title = { Text("Descargar contenido", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (d.videoDownloads.isNotEmpty()) {
+                    item { Text("VIDEO", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    items(d.videoDownloads) { o ->
+                        OutlinedButton(onClick = { onPick(o) }, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text(o.label) }
+                    }
+                }
+                if (d.audioDownloads.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(8.dp))
+                        Text("AUDIO", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    items(d.audioDownloads) { o ->
+                        OutlinedButton(onClick = { onPick(o) }, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text(o.label) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Color.Gray) } }
+    )
 }

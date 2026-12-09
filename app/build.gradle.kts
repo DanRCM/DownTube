@@ -55,6 +55,8 @@ dependencies {
     // ExoPlayer para reproducir video y audio
     implementation("androidx.media3:media3-exoplayer:1.2.0")
     implementation("androidx.media3:media3-ui:1.2.0")
+    // Reproducción de transmisiones en vivo (HLS)
+    implementation("androidx.media3:media3-exoplayer-hls:1.2.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
     // Módulo de sesión para Media3 (Foreground Service)
     implementation("androidx.media3:media3-session:1.2.0")
