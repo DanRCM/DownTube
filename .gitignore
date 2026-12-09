@@ -1,0 +1,52 @@
+# --- Gradle / build output ---
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+out/
+
+# --- Archivos locales de la máquina (rutas del SDK, etc.) ---
+local.properties
+
+# --- Secretos y firma de la app (NUNCA subir) ---
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+google-services.json
+service-account*.json
+.env
+.env.*
+!.env.example
+secrets.properties
+
+# --- Android Studio / IntelliJ (configuración específica del usuario) ---
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# --- Logs y temporales ---
+*.log
+*.tmp
+*.hprof
+hs_err_pid*
+
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code (configuración local) ---
+.claude/settings.local.json
